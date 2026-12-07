@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notentrainer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: ruhig, präzise, wie ein Übungsblatt am Notenpult
+   IDEA: ein gestochenes Notenblatt, auf dem immer genau eine Note steht – mit Sanduhr-Balken
+   PICTURE: großes Fünfliniensystem mit Violinschlüssel, darunter die Tasten C–H mit ♯- und ♭-Reihe
+   COLOUR and TYPE: weißes Papier, Notenschwarz, Zinnoberrot für Fehler, knappe Zeit und Rekorde; Young Serif + Figtree
+   LAYOUT: Titel und Countdown oben, Notenblatt groß, Antworttasten direkt darunter */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111113);--paper:light-dark(#ffffff,#1a1a1e);--ink:light-dark(#141414,#f1efe9);--mute:light-dark(#6b6b6b,#a3a19c);--line:light-dark(#d9d8d4,#34343a);--acc:light-dark(#cf3b25,#ff6a50);--soft:light-dark(#f4f3f0,#222227)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Young Serif",Georgia,serif;font-weight:400;line-height:1.05;margin:0;text-wrap:balance}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:760px;margin:0 auto;padding:clamp(16px,4vw,40px) max(4vw,14px) 40px}
+header{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+header h1{font-size:clamp(30px,6vw,44px)}
+.stats{display:flex;gap:18px;font-size:15px;color:var(--mute)}
+.stats b{display:block;color:var(--ink);font-size:24px;font-weight:700}
+#clock{position:relative;min-width:5.2em}
+#clock b{font-size:28px}
+#clock.low b{color:var(--acc)}
+#pen{position:absolute;right:0;top:-6px;color:var(--acc);font-weight:700;font-size:15px;opacity:0}
+#pen.show{animation:pen .9s ease-out}
+@keyframes pen{0%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-14px)}}
+</style>
+<div class="wrap">
+<header>
+  <h1>Notentrainer</h1>
+  <div class="stats">
+    <div>Frage<b class="num" id="qn">–</b></div>
+    <div>Richtig<b class="num" id="right">0</b></div>
+    <div>Fehler<b class="num" id="errs">0</b></div>
+    <div id="clock">Restzeit<b class="num" id="time">30,0 s</b></div>
+  </div>
+</header>
+
+<style>
+.sheet{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:grid;align-items:center;min-height:clamp(330px,48vw,380px)}
+.sheet svg{display:block;width:100%;height:auto}
+.staff line{stroke:var(--ink);stroke-width:1.3}
+.clef{fill:none;stroke:var(--ink);stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+.clefdot{fill:var(--ink)}
+#note{fill:var(--ink);stroke:var(--ink)}
+#note.in{animation:slide .28s ease-out}
+@keyframes slide{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+#note.ok{fill:var(--mute);stroke:var(--mute)}
+.bar{position:absolute;left:0;right:0;bottom:0;height:6px;background:var(--soft)}
+.bar i{display:block;height:100%;width:100%;background:var(--ink);transform-origin:left}
+.bar.low i{background:var(--acc)}
+.panel{position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--paper) 95%,transparent);padding:14px;text-align:center;overflow:auto}
+.panel[hidden]{display:none}
+.panel .box{max-width:460px;display:grid;gap:12px;justify-items:center}
+.panel h2{font-size:clamp(24px,5vw,34px)}
+.big{font-family:"Young Serif",Georgia,serif;font-size:clamp(38px,9vw,56px);line-height:1}
+.msg{font-size:17px;margin:0}
+.msg.rec{color:var(--acc);font-weight:700}
+.seg{display:inline-flex;background:var(--soft);border-radius:999px;padding:4px;gap:4px;flex-wrap:wrap;justify-content:center}
+.seg button{border:0;background:none;border-radius:999px;padding:9px 16px;min-height:46px;font-size:17px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--paper);font-weight:600}
+.go{border:0;background:var(--ink);color:var(--paper);border-radius:999px;padding:12px 40px;min-height:52px;font-size:19px;font-weight:700}
+.sub{color:var(--mute);font-size:14px;margin:0}
+.retry{display:grid;justify-items:center;gap:10px;border:1.5px dashed var(--line);border-radius:12px;padding:12px 26px;min-width:240px;min-height:116px;align-content:center}
+.retry p{margin:0;font-family:"Young Serif",Georgia,serif;font-size:22px}
+.retry .go[hidden]{display:none}
+.retry .go.pop{animation:pop .3s ease-out}
+@keyframes pop{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
+.link{border:0;background:none;text-decoration:underline;min-height:44px;color:var(--mute);font-size:17px}
+@media(max-width:520px){.panel .intro{display:none}.seg button{padding:8px 12px;font-size:16px}.stats{gap:12px}.stats b{font-size:20px}#clock b{font-size:24px}}
+</style>
+<div class="sheet">
+  <svg viewBox="0 0 320 164" aria-label="Notenzeile mit Violinschlüssel" role="img">
+    <g class="staff">
+      <line x1="12" x2="308" y1="54" y2="54"/><line x1="12" x2="308" y1="68" y2="68"/>
+      <line x1="12" x2="308" y1="82" y2="82"/><line x1="12" x2="308" y1="96" y2="96"/>
+      <line x1="12" x2="308" y1="110" y2="110"/>
+    </g>
+    <path class="clef" d="M50 97C41 97 41 85 50 83C62 81 68 95 60 105C52 115 31 111 31 94C31 77 50 70 58 60C66 50 66 31 58 25C50 29 46 44 50 70L56 132C58 144 46 148 40 140"/>
+    <circle class="clefdot" cx="42" cy="136" r="5"/>
+    <g id="note"></g>
+  </svg>
+  <div class="bar" id="barbox"><i id="bar"></i></div>
+
+  <div class="panel" id="start">
+    <div class="box">
+      <h2>Welche Note ist das?</h2>
+      <p class="sub intro">Du hast 30 Sekunden: Schaffe so viele Noten wie möglich. Bei einem Fehler siehst du kurz die richtige Antwort. In den letzten 5 Sekunden klickt es jede Sekunde.</p>
+      <div class="seg" id="modes" role="group" aria-label="Tonumfang">
+        <button data-m="sys" aria-pressed="true">Im Liniensystem</button>
+        <button data-m="ledger" aria-pressed="false">Mit Hilfslinien</button>
+      </div>
+      <div class="seg" id="accs" role="group" aria-label="Vorzeichen">
+        <button data-a="1" aria-pressed="true">Mit ♯ und ♭</button>
+        <button data-a="0" aria-pressed="false">Ohne Vorzeichen</button>
+      </div>
+      <button class="go" id="go">Start</button>
+      <p class="sub num" id="bestline"></p>
+    </div>
+  </div>
+
+  <div class="panel" id="done" hidden>
+    <div class="box">
+      <h2 id="donetitle">Zeit abgelaufen</h2>
+      <div class="big num" id="final">0 richtig</div>
+      <p class="msg" id="recmsg"></p>
+      <p class="sub num" id="finalerr"></p>
+      <div class="retry">
+        <p>Versuch’s nochmal</p>
+        <button class="go" id="again" hidden>Start</button>
+      </div>
+      <button class="link" id="change">Einstellungen ändern</button>
+    </div>
+  </div>
+</div>
+
+<style>
+.keys{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin-top:14px}
+.keys button{min-height:58px;border:1.5px solid var(--line);background:var(--paper);border-radius:12px;font-family:"Young Serif",Georgia,serif;font-size:clamp(17px,4.4vw,26px);padding:0 2px;transition:transform .08s,background .15s}
+.keys button.alt{min-height:50px;background:var(--soft);font-size:clamp(15px,3.8vw,22px)}
+.keys button:active{transform:scale(.96)}
+.keys button:disabled{opacity:.45;cursor:default}
+.keys button.bad{border-color:var(--acc);color:var(--acc);animation:shake .3s}
+.keys button.good{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.keys button.hit{background:light-dark(#16b8ae,#3fd9cf);border-color:light-dark(#16b8ae,#3fd9cf);color:light-dark(#ffffff,#0b1f1e);opacity:1;box-shadow:0 0 0 4px light-dark(#16b8ae55,#3fd9cf55)}
+.keys.noacc .alt,.keys.noacc .gap{display:none}
+@keyframes shake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+@media(max-width:420px){.keys{gap:5px}.keys button{min-height:52px;border-radius:10px}.keys button.alt{min-height:46px}}
+.hint{color:var(--mute);font-size:14px;margin-top:10px;text-align:center}
+</style>
+<div class="keys" id="keys" aria-label="Antworten"></div>
+<p class="hint">Oben die Kreuz-Töne, in der Mitte die Stammtöne, unten die b-Töne. Am Computer gehen auch die Tasten C–H.</p>
+
+<style>
+.tools{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+.tools button{border:1.5px solid var(--ink);background:none;border-radius:999px;padding:10px 24px;min-height:48px;font-size:18px;font-weight:600}
+.tools button.install{border-color:var(--line);color:var(--mute);font-size:16px}
+.modal{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:16px;background:rgb(0 0 0/.45)}
+.modal[hidden]{display:none}
+.card{background:var(--paper);color:var(--ink);border-radius:16px;width:min(620px,100%);max-height:calc(100dvh - 32px);overflow:auto;padding:clamp(18px,4vw,28px);box-shadow:0 20px 60px rgb(0 0 0/.3)}
+.mhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+.mhead h2{font-size:clamp(26px,5vw,32px)}
+.x{border:0;background:var(--soft);border-radius:50%;width:44px;height:44px;font-size:24px;line-height:1;flex:none}
+.rows{display:grid;gap:8px}
+.row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;background:var(--soft);border-radius:10px;font-size:17px}
+.row b{font-size:20px}
+.card .sub{margin-top:12px}
+.card .seg{margin-bottom:16px}
+.card .seg button{font-size:15px;padding:8px 12px}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.kpi{background:var(--soft);border-radius:12px;padding:12px 14px}
+.kpi span{display:block;color:var(--mute);font-size:14px}
+.kpi b{display:block;font-family:"Young Serif",Georgia,serif;font-weight:400;font-size:clamp(22px,5vw,30px);line-height:1.15;margin:2px 0}
+.kpi small{color:var(--mute);font-size:13px;display:block}
+.up{color:light-dark(#0e9f96,#3fd9cf)}.down{color:var(--acc)}.flat{color:var(--mute)}
+.chart h3{font-size:16px;margin:20px 0 8px;font-weight:600}
+.bars{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;align-items:end;height:150px;border-bottom:1px solid var(--line)}
+.bars div{display:flex;flex-direction:column;justify-content:end;align-items:center;height:100%;font-size:13px;color:var(--mute)}
+.bars i{display:block;width:100%;background:var(--ink);border-radius:5px 5px 0 0;min-height:2px}
+.bars .avg{position:relative}
+.barwrap{position:relative}
+.avgline{position:absolute;left:0;right:0;border-top:2px dashed var(--acc)}
+.legend{color:var(--mute);font-size:13px;margin-top:6px}
+.fig{position:relative;height:150px}.fig svg{position:absolute;inset:0;width:100%;height:100%}
+@media(max-width:520px){.kpis{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="tools">
+  <button id="openRec">Rekorde</button>
+  <button id="openStat">Statistik</button>
+  <button class="install" id="install" hidden>Als App installieren</button>
+</div>
+</div>
+
+<div class="modal" id="mRec" hidden role="dialog" aria-modal="true" aria-labelledby="hRec">
+  <div class="card">
+    <div class="mhead"><h2 id="hRec">Deine Rekorde</h2><button class="x" data-close aria-label="Schließen">×</button></div>
+    <div class="rows" id="rows"></div>
+    <p class="sub" id="savenote">Rekord = die meisten richtigen Antworten in 30 Sekunden, bei Gleichstand weniger Fehler. Gespeichert auf diesem Gerät.</p>
+  </div>
+</div>
+
+<div class="modal" id="mStat" hidden role="dialog" aria-modal="true" aria-labelledby="hStat">
+  <div class="card">
+    <div class="mhead"><h2 id="hStat">Statistik</h2><button class="x" data-close aria-label="Schließen">×</button></div>
+    <div class="seg" id="statSeg" role="group" aria-label="Einstellung"></div>
+    <div id="statBody"></div>
+  </div>
+</div>
+
+<script>
+{
+const NAMES=['C','D','E','F','G','A','H'];
+const SHARP={C:'Cis',D:'Dis',F:'Fis',G:'Gis',A:'Ais'};
+const FLAT={D:'Des',E:'Es',G:'Ges',A:'As',H:'B'};
+const RANGES={sys:{lo:-1,hi:9,label:'Im Liniensystem'},ledger:{lo:-4,hi:12,label:'Mit Hilfslinien'}};
+const KEYS=[['sys',0],['sys',1],['ledger',0],['ledger',1]].map(([m,a])=>({key:m+(a?'-acc':''),label:RANGES[m].label+(a?', mit ♯/♭':', ohne Vorzeichen')}));
+const LIMIT=30000, LSKEY='notentrainer-v1', VERSION=4;
+const $=id=>document.getElementById(id);
+let mode='sys', acc=true, q=0, right=0, cur=null, last='', errs=0, t0=0, tick=null, retryTimer=null, busy=false, running=false, lastSec=99, ac=null;
+function initAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();
+  const b=ac.createBuffer(1,1,22050),s=ac.createBufferSource();s.buffer=b;s.connect(ac.destination);s.start(0)}catch(e){ac=null}}
+function click(){
+  if(!ac)return;
+  try{const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();
+    o.type='square';o.frequency.setValueAtTime(1800,t);
+    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.35,t+0.002);g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);
+    o.connect(g).connect(ac.destination);o.start(t);o.stop(t+0.06)}catch(e){}
+}
+let store={v:VERSION,best:{},hist:[]};
+let statKey='sys-acc';
+let dbRef=null, saving=Promise.resolve();
+
+const recKey=()=>mode+(acc?'-acc':'');
+const letterOf=k=>NAMES[((k+2)%7+7)%7];
+const yOf=k=>110-k*7;
+const secs=ms=>(Math.max(0,Math.round(ms/100))/10).toLocaleString('de-DE',{minimumFractionDigits:1});
+const remaining=()=>LIMIT-(performance.now()-t0);
+const better=(a,b)=>!b||a.right>b.right||(a.right===b.right&&a.errs<b.errs);
+
+const rowHTML=(map,cls)=>NAMES.map(n=>map[n]?`<button class="${cls}" data-n="${map[n]}" disabled>${map[n]}</button>`:'<span class="gap"></span>').join('');
+$('keys').innerHTML=rowHTML(SHARP,'alt')+rowHTML(Object.fromEntries(NAMES.map(n=>[n,n])),'')+rowHTML(FLAT,'alt');
+
+function drawNote(k,a){
+  const x=200,y=yOf(k);let g='';
+  for(let l=-2;l>=k;l-=2)g+=`<line x1="${x-15}" x2="${x+15}" y1="${yOf(l)}" y2="${yOf(l)}" stroke-width="1.3"/>`;
+  for(let l=10;l<=k;l+=2)g+=`<line x1="${x-15}" x2="${x+15}" y1="${yOf(l)}" y2="${yOf(l)}" stroke-width="1.3"/>`;
+  if(a==='#'){const s=x-24;
+    g+=`<line x1="${s-3}" x2="${s-3}" y1="${y-11}" y2="${y+13}" stroke-width="1.4"/><line x1="${s+3}" x2="${s+3}" y1="${y-13}" y2="${y+11}" stroke-width="1.4"/>`;
+    g+=`<line x1="${s-7}" x2="${s+7}" y1="${y-1}" y2="${y-5}" stroke-width="3"/><line x1="${s-7}" x2="${s+7}" y1="${y+6}" y2="${y+2}" stroke-width="3"/>`;
+  }else if(a==='b'){const s=x-27;
+    g+=`<line x1="${s}" x2="${s}" y1="${y-21}" y2="${y+6}" stroke-width="1.5"/>`;
+    g+=`<path d="M${s} ${y+6}C${s+11} ${y-1} ${s+11} ${y-9} ${s} ${y-2}" fill="none" stroke-width="2.4"/>`;
+  }
+  g+=`<ellipse cx="${x}" cy="${y}" rx="8.6" ry="6.2" transform="rotate(-20 ${x} ${y})" stroke="none"/>`;
+  g+=k<4?`<line x1="${x+7.9}" x2="${x+7.9}" y1="${y-2}" y2="${y-48}" stroke-width="1.6"/>`
+        :`<line x1="${x-7.9}" x2="${x-7.9}" y1="${y+2}" y2="${y+48}" stroke-width="1.6"/>`;
+  const el=$('note');el.innerHTML=g;el.classList.remove('in','ok');void el.getBoundingClientRect();requestAnimationFrame(()=>el.classList.add('in'));
+}
+
+function pick(){
+  const r=RANGES[mode],k=r.lo+Math.floor(Math.random()*(r.hi-r.lo+1)),L=letterOf(k);
+  if(!acc||Math.random()<0.4)return{k,a:'',name:L};
+  const opts=[];if(SHARP[L])opts.push(['#',SHARP[L]]);if(FLAT[L])opts.push(['b',FLAT[L]]);
+  const [a,name]=opts[Math.floor(Math.random()*opts.length)];return{k,a,name};
+}
+function nextNote(){
+  let n;do{n=pick()}while(n.name===last&&cur&&n.k===cur.k);
+  cur=n;last=n.name;q++;$('qn').textContent=q;drawNote(n.k,n.a);busy=false;
+  document.querySelectorAll('.keys button').forEach(b=>{b.className=b.className.replace(/\b(good|bad|hit)\b/g,'').trim();b.disabled=false});
+}
+
+function showClock(){
+  const r=Math.max(0,remaining());
+  $('time').textContent=secs(r)+' s';
+  $('bar').style.transform=`scaleX(${r/LIMIT})`;
+  const low=r<5000;$('clock').classList.toggle('low',low);$('barbox').classList.toggle('low',low);
+  const sec=Math.ceil(r/1000);
+  if(running&&sec<lastSec){if(sec>=1&&sec<=5&&r<=sec*1000)click();lastSec=sec}
+  if(r<=0&&running)finish(true);
+}
+function resetClock(){$('time').textContent='30,0 s';$('bar').style.transform='scaleX(1)';$('clock').classList.remove('low');$('barbox').classList.remove('low')}
+
+function start(){
+  clearTimeout(retryTimer);initAudio();lastSec=99;
+  q=0;right=0;errs=0;cur=null;last='';$('errs').textContent='0';$('right').textContent='0';
+  $('keys').classList.toggle('noacc',!acc);
+  $('start').hidden=true;$('done').hidden=true;
+  running=true;t0=performance.now();clearInterval(tick);
+  tick=setInterval(showClock,100);showClock();
+  nextNote();
+}
+
+function answer(n,btn){
+  if(busy||!running||!cur)return;
+  if(n===cur.name){
+    busy=true;right++;$('right').textContent=right;
+    btn.classList.add('good');$('note').classList.add('ok');
+    setTimeout(()=>{if(running)nextNote()},220);
+  }else{
+    busy=true;errs++;$('errs').textContent=errs;
+    btn.classList.remove('bad');void btn.offsetWidth;btn.classList.add('bad');
+    const ok=document.querySelector(`.keys button[data-n="${cur.name}"]`);if(ok)ok.classList.add('hit');
+    $('note').classList.add('ok');
+    showClock();
+    setTimeout(()=>{if(running)nextNote()},1000);
+  }
+}
+
+function finish(timeout){
+  if(!running)return;running=false;clearInterval(tick);
+  const ms=Math.min(LIMIT,Math.round(LIMIT-remaining())),key=recKey();
+  showClockFinal(timeout);
+  $('donetitle').textContent='Zeit abgelaufen';
+  $('final').textContent=right+' richtig';
+  $('finalerr').textContent=errs?errs+' Fehler':'ohne Fehler';
+  const res={right,ms,errs,date:new Date().toLocaleDateString('de-DE')},old=store.best[key],m=$('recmsg');
+  store.hist.push({t:Date.now(),k:key,r:right,e:errs});
+  if(store.hist.length>1000)store.hist=store.hist.slice(-1000);
+  if(better(res,old)){
+    store.best[key]=res;m.className='msg rec';
+    m.textContent=!old?'Dein erster Rekord ist gesetzt!':(res.right>old.right?'Neuer Rekord! '+(res.right-old.right)+' mehr richtig als vorher.':'Neuer Rekord! Gleich viele richtig, aber weniger Fehler.');
+    save();
+  }else{
+    m.className='msg';
+    m.textContent='Rekord: '+old.right+' richtig'+(old.errs?', '+old.errs+' Fehler':', ohne Fehler');
+    save();
+  }
+  cur=null;document.querySelectorAll('.keys button').forEach(b=>b.disabled=true);
+  const again=$('again');again.hidden=true;again.classList.remove('pop');
+  $('done').hidden=false;renderRecords();
+  clearTimeout(retryTimer);
+  retryTimer=setTimeout(()=>{again.hidden=false;again.classList.add('pop');again.focus()},2000);
+}
+function showClockFinal(timeout){if(timeout){$('time').textContent='0,0 s';$('bar').style.transform='scaleX(0)'}}
+
+function renderRecords(){
+  $('rows').innerHTML=KEYS.map(({key,label})=>{
+    const b=store.best[key];
+    return `<div class="row"><span>${label}</span>${b?`<span class="num"><b>${b.right} richtig</b> · ${b.errs} Fehler ·${String(b.date).replace(/[<>&"']/g,'')}</span>`:'<span class="sub">noch kein Rekord</span>'}</div>`;
+  }).join('');
+  const b=store.best[recKey()];
+  $('bestline').textContent=b?'Dein Rekord hier: '+b.right+' richtig':'Noch kein Rekord mit dieser Einstellung.';
+}
+
+function merge(o){
+  if(!o||typeof o!=='object'||o.v!==VERSION||!o.best)return; // ältere Rekorde (ohne Countdown) zählen nicht mehr
+  for(const {key} of KEYS){
+    const v=o.best[key];
+    if(!v||typeof v.ms!=='number'||typeof v.right!=='number')continue;
+    const c={right:v.right,ms:v.ms,errs:Number(v.errs)||0,date:String(v.date||'')};
+    if(better(c,store.best[key]))store.best[key]=c;
+  }
+  if(Array.isArray(o.hist)){
+    const seen=new Set(store.hist.map(h=>h.t+h.k));
+    for(const h of o.hist){
+      if(!h||typeof h.t!=='number'||typeof h.r!=='number'||!KEYS.some(x=>x.key===h.k))continue;
+      const id=h.t+h.k;if(seen.has(id))continue;seen.add(id);
+      store.hist.push({t:h.t,k:h.k,r:h.r,e:Number(h.e)||0});
+    }
+    store.hist.sort((a,b)=>a.t-b.t);if(store.hist.length>1000)store.hist=store.hist.slice(-1000);
+  }
+}
+
+/* ---- Statistik ---- */
+const SHORT={'sys':'Liniensystem','sys-acc':'Liniensystem ♯/♭','ledger':'Hilfslinien','ledger-acc':'Hilfslinien ♯/♭'};
+$('statSeg').innerHTML=KEYS.map(({key})=>`<button data-k="${key}" aria-pressed="false">${SHORT[key]}</button>`).join('');
+const dec=x=>x.toLocaleString('de-DE',{minimumFractionDigits:1,maximumFractionDigits:1});
+function fit(ys){ // lineare Regression: Startwert und Endwert der Trendgeraden
+  const n=ys.length;if(n<3)return null;
+  const mx=(n-1)/2,my=ys.reduce((a,b)=>a+b,0)/n;
+  let sxy=0,sxx=0;ys.forEach((y,i)=>{sxy+=(i-mx)*(y-my);sxx+=(i-mx)**2});
+  const b=sxy/sxx;return{from:my-b*mx,to:my+b*(n-1-mx)};
+}
+function trendKpi(title,ys){
+  const f=fit(ys);
+  if(!f)return `<div class="kpi"><span>${title}</span><b class="flat">–</b><small>ab 3 Runden</small></div>`;
+  const d=f.to-f.from,cls=d>=1?'up':d<=-1?'down':'flat',word=d>=1?'↗ steigend':d<=-1?'↘ fallend':'→ gleichbleibend';
+  return `<div class="kpi"><span>${title}</span><b class="${cls}">${word}</b><small>Trend von etwa ${dec(f.from)} auf ${dec(f.to)} richtige</small></div>`;
+}
+function renderStats(){
+  document.querySelectorAll('#statSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===statKey));
+  const all=store.hist.filter(h=>h.k===statKey),last=all.slice(-10),body=$('statBody');
+  if(!all.length){body.innerHTML='<p class="sub">Mit dieser Einstellung gibt es noch keine erfassten Runden. Jede neue Runde wird ab jetzt gespeichert.</p>';return}
+  const avg=last.reduce((a,h)=>a+h.r,0)/last.length,avgE=last.reduce((a,h)=>a+h.e,0)/last.length;
+  const max=Math.max(1,...last.map(h=>h.r));
+  body.innerHTML=`<div class="kpis">
+    <div class="kpi"><span>Durchschnitt (letzte ${last.length})</span><b>${dec(avg)} richtig</b><small>${dec(avgE)} Fehler pro Runde</small></div>
+    ${trendKpi('Tendenz letzte '+last.length+' Runden',last.map(h=>h.r))}
+    ${trendKpi('Tendenz insgesamt ('+all.length+' Runden)',all.map(h=>h.r))}
+  </div>
+  <div class="chart"><h3>Die letzten ${last.length} Runden</h3>
+    <div class="barwrap"><div class="bars">${last.map(h=>`<div><span class="num">${h.r}</span><i style="height:${Math.max(2,h.r/max*120)}px"></i></div>`).join('')}</div>
+    <div class="avgline" style="bottom:${avg/max*120}px"></div></div>
+    <p class="legend">Gestrichelt: Durchschnitt. Älteste Runde links, neueste rechts.</p>
+  </div>
+  ${all.length>=2?`<div class="chart"><h3>Alle ${all.length} Runden</h3><div class="fig"><svg id="allsvg"></svg></div></div>`:''}`;
+  const svg=$('allsvg');if(svg)drawAll(svg,all.map(h=>h.r));
+}
+function drawAll(svg,ys){
+  const draw=()=>{const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
+    const max=Math.max(1,...ys),p=8,x=i=>p+i*(W-2*p)/Math.max(1,ys.length-1),y=v=>H-18-(v/max)*(H-32);
+    const f=fit(ys);
+    svg.innerHTML=`<line x1="${p}" x2="${W-p}" y1="${H-18}" y2="${H-18}" stroke="var(--line)"/>
+      <polyline points="${ys.map((v,i)=>x(i)+','+y(v)).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
+      ${f?`<line x1="${x(0)}" x2="${x(ys.length-1)}" y1="${y(f.from)}" y2="${y(f.to)}" stroke="var(--acc)" stroke-width="2" stroke-dasharray="6 5"/>`:''}
+      <text x="${p}" y="${H-3}" font-size="12" fill="var(--mute)">erste Runde</text>
+      <text x="${W-p}" y="${H-3}" font-size="12" fill="var(--mute)" text-anchor="end">neueste</text>`;};
+  draw();const ro=new ResizeObserver(draw);ro.observe(svg);
+}
+function openModal(id){const m=$(id);m.hidden=false;m.querySelector('[data-close]').focus()}
+function closeModals(){document.querySelectorAll('.modal').forEach(m=>m.hidden=true)}
+$('openRec').addEventListener('click',()=>{renderRecords();openModal('mRec')});
+$('openStat').addEventListener('click',()=>{statKey=recKey();renderStats();openModal('mStat')});
+$('statSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(b){statKey=b.dataset.k;renderStats()}});
+document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m||e.target.closest('[data-close]'))closeModals()}));
+function save(){
+  try{localStorage.setItem(LSKEY,JSON.stringify(store))}catch(e){}
+  if(dbRef){const data=JSON.parse(JSON.stringify(store));saving=saving.then(()=>dbRef.set(data)).catch(()=>{})}
+}
+
+$('keys').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled)answer(b.dataset.n,b)});
+document.addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.key==='Escape'){closeModals();return}
+  if([...document.querySelectorAll('.modal')].some(m=>!m.hidden))return;
+  const n=e.key.toUpperCase();
+  if(n==='ENTER'||n===' '){
+    if(document.activeElement.tagName==='BUTTON')return;
+    if(!$('start').hidden||(!$('done').hidden&&!$('again').hidden)){e.preventDefault();start()}
+    return;
+  }
+  if(!NAMES.includes(n))return;
+  const b=document.querySelector(`.keys button[data-n="${n}"]`);
+  if(b&&!b.disabled)answer(n,b);
+});
+function segment(id,attr,fn){$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;fn(b.dataset[attr]);
+  document.querySelectorAll('#'+id+' button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderRecords()})}
+segment('modes','m',v=>mode=v);
+segment('accs','a',v=>{acc=v==='1';$('keys').classList.toggle('noacc',!acc)});
+$('go').addEventListener('click',start);
+$('again').addEventListener('click',start);
+$('change').addEventListener('click',()=>{clearTimeout(retryTimer);$('done').hidden=true;$('start').hidden=false;resetClock();$('qn').textContent='–';$('errs').textContent='0';$('right').textContent='0';$('go').focus()});
+
+try{merge(JSON.parse(localStorage.getItem(LSKEY)||'null'))}catch(e){}
+drawNote(4,'');$('note').classList.add('ok');renderRecords();resetClock();
+
+(async()=>{
+  try{
+    const c=window.claude;if(!c||!c.use)return;
+    const [db,user]=await Promise.all([c.use('db'),c.use('user')]);
+    const uid=user?await user.id():null;
+    if(db&&uid){
+      dbRef=db.doc('data/users/'+uid+'/records');
+      const snap=await Promise.race([dbRef.get(),new Promise((_,rej)=>setTimeout(()=>rej(),10000))]);
+      const before=JSON.stringify(store);
+      if(snap.exists)merge(snap.data());
+      renderRecords();
+      $('savenote').textContent='Rekord = die meisten richtigen Antworten in 30 Sekunden, bei Gleichstand weniger Fehler. Gespeichert in deinem Claude-Konto.';
+      const d=snap.exists?snap.data():null;
+      if(JSON.stringify(store)!==before||!d||d.v!==VERSION)save();
+    }
+  }catch(e){}
+})();
+(async()=>{
+  try{
+    const c=window.claude;if(!c||!c.use)return;
+    const d=await c.use('desktop');const st=await d?.install?.state?.();
+    const btn=$('install');
+    if(st==='available'){btn.hidden=false;btn.onclick=()=>d.install.request().catch(()=>{})}
+    else if(st==='installed'&&d.install.open){btn.hidden=false;btn.textContent='In der App öffnen';btn.onclick=()=>d.install.open().catch(()=>{})}
+  }catch(e){}
+})();
+}
+</script>
+</body>
+</html>
